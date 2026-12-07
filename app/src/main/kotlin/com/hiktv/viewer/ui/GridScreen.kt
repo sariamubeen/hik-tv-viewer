@@ -36,7 +36,9 @@ import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
 import com.hiktv.viewer.data.Channel
 import com.hiktv.viewer.data.DecoderCapabilities
+import com.hiktv.viewer.data.DEFAULT_DISPLAY_ASPECT
 import com.hiktv.viewer.data.Device
+import com.hiktv.viewer.data.GridQuality
 import okhttp3.OkHttpClient
 
 private const val GRID_POLL_MS = 200L // 5 fps ceiling per snapshot-fallback tile
@@ -54,6 +56,7 @@ fun GridScreen(
     device: Device,
     client: OkHttpClient,
     initialFocusedChannelId: Int?,
+    aspectByChannel: MutableMap<Int, Float>,
     onPickChannel: (Int) -> Unit,
     onFocusedChannelChanged: (Int) -> Unit,
     onOpenSettings: () -> Unit,
@@ -63,11 +66,17 @@ fun GridScreen(
 
     // Precomputed once per channel set so tile assignment doesn't shuffle on
     // every recomposition - a stable, deterministic pass over the real budget.
-    val videoAssignment = remember(device.channels, hevcBudget, avcBudget) {
+    // Keyed on gridQuality too: switching High/Low changes which stream (and
+    // therefore which codec) each tile actually opens.
+    val videoAssignment = remember(device.channels, device.gridQuality, hevcBudget, avcBudget) {
         var hevcUsed = 0
         var avcUsed = 0
         device.channels.associate { ch ->
-            val codec = ch.subCodec.ifBlank { ch.mainCodec }
+            val codec = if (device.gridQuality == GridQuality.Low) {
+                ch.subCodec.ifBlank { ch.mainCodec }
+            } else {
+                ch.mainCodec.ifBlank { ch.subCodec }
+            }
             val useVideo = when {
                 !ch.online -> false
                 codec.equals("H.265", ignoreCase = true) && hevcUsed < hevcBudget -> {
@@ -97,14 +106,18 @@ fun GridScreen(
                     onFocused = { onFocusedChannelChanged(channel.id) },
                     onClick = { onPickChannel(channel.id) },
                     onMenu = onOpenSettings,
+                    onDisplayAspect = { aspectByChannel[channel.id] = it },
                     // A vertically-scrolling LazyVerticalGrid gives items
                     // infinite height, so fillMaxSize() alone would resolve to
                     // the child's intrinsic size (an AndroidView reports none:
                     // a 0-height tile). aspectRatio derives height from the
-                    // measured column width instead.
+                    // measured column width instead. The aspect itself is the
+                    // camera's real display aspect (measured 4:3 on this DVR,
+                    // both streams anamorphic), not a fixed 16:9 - see
+                    // DEFAULT_DISPLAY_ASPECT.
                     modifier = Modifier
                         .fillMaxWidth()
-                        .aspectRatio(16f / 9f)
+                        .aspectRatio(aspectByChannel[channel.id] ?: DEFAULT_DISPLAY_ASPECT)
                         .padding(1.dp),
                 )
             }
@@ -122,6 +135,7 @@ private fun CameraTile(
     onFocused: () -> Unit,
     onClick: () -> Unit,
     onMenu: () -> Unit,
+    onDisplayAspect: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     var videoFailed by remember(channel.id) { mutableStateOf(false) }
@@ -161,13 +175,20 @@ private fun CameraTile(
     ) {
         if (showVideo) {
             VlcPlayer(
-                rtspUrl = device.rtspUrl(channel.id, sub = true),
+                rtspUrl = device.rtspUrl(channel.id, sub = device.gridQuality == GridQuality.Low),
                 muted = true,
                 smartCodecEnabled = channel.smartCodecEnabled,
                 modifier = Modifier.fillMaxSize(),
                 onError = { videoFailed = true },
+                onDisplayAspect = onDisplayAspect,
             )
         } else {
+            // Always the substream here regardless of gridQuality: at
+            // GRID_POLL_MS across a full grid, main-stream snapshots would be
+            // ~40 full-frame decodes/sec of ~4MB bitmaps drawn into a tile a
+            // fraction of that size - pure GC churn on a fallback path.
+            // Geometry stays correct either way since FillBounds fills
+            // whatever box the measured/default aspect gives it.
             val frame = rememberSnapshotPoller(
                 client = client,
                 device = device,
@@ -179,7 +200,7 @@ private fun CameraTile(
                 is SnapshotState.Frame -> Image(
                     bitmap = s.bitmap,
                     contentDescription = channel.name,
-                    contentScale = ContentScale.Crop,
+                    contentScale = ContentScale.FillBounds,
                     modifier = Modifier.fillMaxSize(),
                 )
                 is SnapshotState.Error -> TileStatus(channel.name, "No signal")

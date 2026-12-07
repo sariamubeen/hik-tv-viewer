@@ -6,6 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,6 +32,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.tv.material3.MaterialTheme
 import androidx.tv.material3.Text
+import com.hiktv.viewer.data.DEFAULT_DISPLAY_ASPECT
 import com.hiktv.viewer.data.Device
 import kotlinx.coroutines.delay
 import okhttp3.OkHttpClient
@@ -49,6 +51,7 @@ fun LiveScreen(
     device: Device,
     client: OkHttpClient,
     initialChannelId: Int,
+    aspectByChannel: MutableMap<Int, Float>,
     onClose: () -> Unit,
 ) {
     var index by remember {
@@ -99,12 +102,17 @@ fun LiveScreen(
             },
     ) {
         if (showVideo) {
+            // No change needed here: libVLC's own SURFACE_BEST_FIT already
+            // letterboxes correctly into fillMaxSize() using the stream's real
+            // sample aspect ratio - it's the snapshot fallback below that has
+            // no SAR metadata to work with.
             VlcPlayer(
                 rtspUrl = device.rtspUrl(channel.id, sub = false),
                 muted = muted,
                 smartCodecEnabled = channel.smartCodecEnabled,
                 modifier = Modifier.fillMaxSize(),
                 onError = { videoFailed = true },
+                onDisplayAspect = { aspectByChannel[channel.id] = it },
             )
         } else {
             val frame = rememberSnapshotPoller(
@@ -115,12 +123,20 @@ fun LiveScreen(
                 periodMs = LIVE_POLL_MS,
             )
             when (val s = frame.value) {
-                is SnapshotState.Frame -> Image(
-                    bitmap = s.bitmap,
-                    contentDescription = channel.name,
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxSize(),
-                )
+                is SnapshotState.Frame -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    Image(
+                        bitmap = s.bitmap,
+                        contentDescription = channel.name,
+                        // FillBounds, not Fit: the bitmap is anamorphic (no SAR
+                        // metadata in a JPEG), so stretching it to the measured
+                        // display-aspect box *is* the correction, not a hack -
+                        // see DEFAULT_DISPLAY_ASPECT and VlcPlayer.onDisplayAspect.
+                        contentScale = ContentScale.FillBounds,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .aspectRatio(aspectByChannel[channel.id] ?: DEFAULT_DISPLAY_ASPECT),
+                    )
+                }
                 is SnapshotState.Error -> CenteredStatus("${channel.name}: no signal")
                 SnapshotState.Loading -> CenteredStatus("Connecting to ${channel.name}...")
             }

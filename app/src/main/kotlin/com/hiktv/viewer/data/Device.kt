@@ -4,6 +4,22 @@ import androidx.compose.runtime.Immutable
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.persistentListOf
 
+/** Grid video quality. High plays the main stream (sharper, ~4x the pixels of
+ * Low); Low plays the substream (lighter on bandwidth/GPU composite cost).
+ * Decoder-instance budgets are unaffected either way - MediaCodec counts
+ * concurrent sessions, not resolution. */
+enum class GridQuality { High, Low }
+
+/**
+ * True display aspect ratio for this DVR's cameras, measured directly rather
+ * than assumed: ISAPI reports the main stream as 960x1080 and the substream as
+ * 352x288, but every /picture snapshot (any channel, either stream) decodes as
+ * 704x576 - the classic PAL 4CIF/CIF pixel grid, genuinely 4:3 once its pixel
+ * aspect is applied. Used as the default tile/box shape until a live
+ * VlcPlayer reports the real per-channel aspect from the stream's own SAR.
+ */
+const val DEFAULT_DISPLAY_ASPECT = 4f / 3f
+
 /** One saved Hikvision DVR/NVR. Compose-stable: all collection fields are immutable. */
 @Immutable
 data class Device(
@@ -16,6 +32,15 @@ data class Device(
     val useHttps: Boolean = false,
     val model: String = "",      // from /ISAPI/System/deviceInfo
     val channels: ImmutableList<Channel> = persistentListOf(),
+    val gridQuality: GridQuality = GridQuality.High,
+    // 0 = off, and off by default: with FLAG_KEEP_SCREEN_ON now held during
+    // playback, the system screensaver can no longer interrupt an active
+    // viewing session, but this in-app timer still would - it fires from
+    // exactly the passive-grid-watching scenario ("app is open why it goes to
+    // screensaver") that prompted this feature. Opt-in fallback for TVs that
+    // won't accept CameraDreamService as the real system screensaver, not a
+    // default behavior.
+    val idleTimeoutMinutes: Int = 0,
 ) {
     val isConfigured: Boolean
         get() = host.isNotBlank() && username.isNotBlank() && password.isNotBlank()
@@ -26,10 +51,13 @@ data class Device(
     }
 
     /**
-     * channel is the physical channel number (1-based). Grid tiles should pass
-     * sub=true - the substream is far smaller (352x288 on this device's own
-     * DVR vs. 960x1080 main), which is a bigger win for per-tile decode cost
-     * than any client-side downscaling trick.
+     * channel is the physical channel number (1-based). The main and substream
+     * are both anamorphic on this DVR - ISAPI reports 960x1080 (main) / 352x288
+     * (sub) as the *coded* size, but the true display aspect is 4:3 in both
+     * cases (measured: /picture snapshots decode as 704x576 regardless of
+     * channel or stream, and libVLC reports SAR 3:2 on the main stream). Grid
+     * tiles pick main vs. sub per [Device.gridQuality]; snapshot fallback
+     * always requests sub (see SnapshotPoller/GridScreen for why).
      */
     fun snapshotUrl(channel: Int, sub: Boolean = false): String =
         "${httpBaseUrl()}/ISAPI/Streaming/channels/${streamId(channel, sub)}/picture?t=" +

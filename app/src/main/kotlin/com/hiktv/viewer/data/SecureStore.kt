@@ -61,67 +61,6 @@ class SecureStore(context: Context) {
     /** Sign out / forget: wipes every saved device and credential. */
     fun clear() = prefs.edit().clear().apply()
 
-    private fun serializeDevices(devices: List<Device>): String {
-        val array = JSONArray()
-        for (d in devices) {
-            val obj = JSONObject()
-            obj.put("id", d.id)
-            obj.put("host", d.host)
-            obj.put("port", d.port)
-            obj.put("rtspPort", d.rtspPort)
-            obj.put("username", d.username)
-            obj.put("password", d.password)
-            obj.put("useHttps", d.useHttps)
-            obj.put("model", d.model)
-            val channelsArray = JSONArray()
-            for (c in d.channels) {
-                val cObj = JSONObject()
-                cObj.put("id", c.id)
-                cObj.put("name", c.name)
-                cObj.put("online", c.online)
-                cObj.put("mainCodec", c.mainCodec)
-                cObj.put("subCodec", c.subCodec)
-                cObj.put("hasAudio", c.hasAudio)
-                cObj.put("smartCodecEnabled", c.smartCodecEnabled)
-                channelsArray.put(cObj)
-            }
-            obj.put("channels", channelsArray)
-            array.put(obj)
-        }
-        return array.toString()
-    }
-
-    private fun parseDevices(json: String): List<Device> {
-        val array = JSONArray(json)
-        return (0 until array.length()).map { i ->
-            val obj = array.getJSONObject(i)
-            val channelsArray = obj.optJSONArray("channels") ?: JSONArray()
-            val channels = (0 until channelsArray.length()).map { j ->
-                val c = channelsArray.getJSONObject(j)
-                Channel(
-                    id = c.getInt("id"),
-                    name = c.getString("name"),
-                    online = c.optBoolean("online", true),
-                    mainCodec = c.optString("mainCodec", ""),
-                    subCodec = c.optString("subCodec", ""),
-                    hasAudio = c.optBoolean("hasAudio", false),
-                    smartCodecEnabled = c.optBoolean("smartCodecEnabled", false),
-                )
-            }
-            Device(
-                id = obj.getString("id"),
-                host = obj.getString("host"),
-                port = obj.optInt("port", 80),
-                rtspPort = obj.optInt("rtspPort", 554),
-                username = obj.optString("username", ""),
-                password = obj.optString("password", ""),
-                useHttps = obj.optBoolean("useHttps", false),
-                model = obj.optString("model", ""),
-                channels = channels.toPersistentList(),
-            )
-        }
-    }
-
     /** One-time migration from the pre-multi-device flat key layout. */
     private fun migrateLegacyIfNeeded() {
         if (prefs.contains(KEY_DEVICES)) return
@@ -163,6 +102,78 @@ class SecureStore(context: Context) {
         const val KEY_LEGACY_PASS = "pass"
         const val KEY_LEGACY_HTTPS = "https"
         const val KEY_LEGACY_CHANNELS = "channels"
+    }
+}
+
+/** Serializes the saved device list to JSON. Top-level (not a SecureStore
+ * method) so it is unit-testable without an Android EncryptedSharedPreferences
+ * instance, matching [buildLegacyDevice] below. */
+internal fun serializeDevices(devices: List<Device>): String {
+    val array = JSONArray()
+    for (d in devices) {
+        val obj = JSONObject()
+        obj.put("id", d.id)
+        obj.put("host", d.host)
+        obj.put("port", d.port)
+        obj.put("rtspPort", d.rtspPort)
+        obj.put("username", d.username)
+        obj.put("password", d.password)
+        obj.put("useHttps", d.useHttps)
+        obj.put("model", d.model)
+        obj.put("gridQuality", d.gridQuality.name)
+        obj.put("idleTimeoutMinutes", d.idleTimeoutMinutes)
+        val channelsArray = JSONArray()
+        for (c in d.channels) {
+            val cObj = JSONObject()
+            cObj.put("id", c.id)
+            cObj.put("name", c.name)
+            cObj.put("online", c.online)
+            cObj.put("mainCodec", c.mainCodec)
+            cObj.put("subCodec", c.subCodec)
+            cObj.put("hasAudio", c.hasAudio)
+            cObj.put("smartCodecEnabled", c.smartCodecEnabled)
+            channelsArray.put(cObj)
+        }
+        obj.put("channels", channelsArray)
+        array.put(obj)
+    }
+    return array.toString()
+}
+
+/** Inverse of [serializeDevices]. Every field beyond the original v2 schema
+ * (gridQuality, idleTimeoutMinutes) is read with a default, so a device saved
+ * by an older build still loads correctly. */
+internal fun parseDevices(json: String): List<Device> {
+    val array = JSONArray(json)
+    return (0 until array.length()).map { i ->
+        val obj = array.getJSONObject(i)
+        val channelsArray = obj.optJSONArray("channels") ?: JSONArray()
+        val channels = (0 until channelsArray.length()).map { j ->
+            val c = channelsArray.getJSONObject(j)
+            Channel(
+                id = c.getInt("id"),
+                name = c.getString("name"),
+                online = c.optBoolean("online", true),
+                mainCodec = c.optString("mainCodec", ""),
+                subCodec = c.optString("subCodec", ""),
+                hasAudio = c.optBoolean("hasAudio", false),
+                smartCodecEnabled = c.optBoolean("smartCodecEnabled", false),
+            )
+        }
+        Device(
+            id = obj.getString("id"),
+            host = obj.getString("host"),
+            port = obj.optInt("port", 80),
+            rtspPort = obj.optInt("rtspPort", 554),
+            username = obj.optString("username", ""),
+            password = obj.optString("password", ""),
+            useHttps = obj.optBoolean("useHttps", false),
+            model = obj.optString("model", ""),
+            channels = channels.toPersistentList(),
+            gridQuality = runCatching { GridQuality.valueOf(obj.optString("gridQuality", "High")) }
+                .getOrDefault(GridQuality.High),
+            idleTimeoutMinutes = obj.optInt("idleTimeoutMinutes", 0),
+        )
     }
 }
 

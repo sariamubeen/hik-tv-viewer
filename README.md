@@ -28,7 +28,10 @@ So this app now plays real RTSP video via **libVLC**, forced to RTSP-over-TCP, w
 - **Network scan** (SADP multicast + a credential-free subnet sweep) or manual IP entry
 - Enumerates the DVR/NVR's **real channels** - actual names, codec, and online state - instead of a hardcoded list
 - Scrolling grid sized to however many cameras you have, not a fixed 3x2
-- Live video with audio in the single-camera view; muted live video in the grid up to the TV's real decoder budget
+- Live video with audio in the single-camera view; muted live video in the grid up to the TV's real decoder budget, on the main stream by default for sharpness (**Grid quality** in device settings switches to the substream if your TV can't sustain that many main streams at once)
+- Tiles show cameras at their true aspect ratio, learned directly from the stream (not assumed) - correct even when a DVR encodes anamorphically
+- **Live-camera screensaver**: shows your cameras, cycling one at a time, instead of the TV's own screensaver when idle. Works as an in-app timer with zero setup, and can optionally be set as the actual system screensaver from device settings (not all Android TV builds expose that in Settings - see Limitations)
+- The screen stays on while you're actually watching video, so the TV's screensaver doesn't cut in mid-viewing
 - Credentials stored encrypted via `EncryptedSharedPreferences`, entered once - **Sign out** from the device settings screen is the only way back to the login flow
 - D-pad navigation: arrows to move, **OK** to expand a tile (or mute/unmute in the single view), **Back** returns to the grid and remembers which camera you were on, **Menu** opens device settings
 - Catppuccin Mocha theme
@@ -97,11 +100,16 @@ app/src/main/kotlin/com/hiktv/viewer/
     DevicePickerScreen.kt      # scan results + manual entry
     CredentialsScreen.kt       # host/port/user/pass, connect + enumerate
     ChannelPickerScreen.kt     # checklist of the DVR's real channels
-    DeviceSettingsScreen.kt    # edit channels, add device, sign out
+    DeviceSettingsScreen.kt    # edit channels, add device, sign out, grid quality, screensaver
     GridScreen.kt              # scrolling grid, video/snapshot per decoder budget
     LiveScreen.kt              # single-camera fullscreen, video + audio
     VlcPlayer.kt               # libVLC Compose wrapper
     SnapshotPoller.kt          # frame-paced fallback poller
+    screensaver/
+      ScreensaverContent.kt    # shared cycling-camera composable
+      DreamServiceCompat.kt    # Compose-in-DreamService bridging
+      CameraDreamService.kt    # the system screensaver (Daydream)
+      ScreensaverTestActivity.kt # dev-loop preview, no secure settings needed
     theme/Theme.kt             # Catppuccin Mocha colors
   data/
     Device.kt                  # Device + Channel models, URL builders
@@ -120,11 +128,11 @@ If your device serves snapshots at a different path, open an issue with the work
 
 ## Limitations
 
-- **No audio** — snapshots are video frames only.
-- **~5-10 fps** — not real-time; perfectly fine for monitoring, not for forensic playback.
-- **Hikvision-specific** — Dahua, Reolink, and other brands won't work without changes to the URL builders in `data/Settings.kt`.
+- **Snapshot fallback is ~5-10 fps** — real video plays smoothly via libVLC up to the TV's decoder budget; channels beyond that budget (or offline ones) fall back to still-frame polling, not real-time.
+- **Hikvision-specific** — Dahua, Reolink, and other brands won't work without changes to the URL builders in `data/Device.kt` and the ISAPI parsing in `data/Isapi.kt`.
 - **No PTZ controls** — view-only.
 - **No recording playback** — live monitoring only.
+- **System screensaver isn't selectable on every TV** — Android TV 12+/Google TV builds (this reportedly includes some TCL models) removed the Settings UI for third-party screensavers entirely. The in-app idle timer works everywhere regardless; setting this app as the actual system screensaver may need `adb shell settings put secure screensaver_components ...` instead of the in-app button on those builds.
 
 PRs welcome on any of the above.
 

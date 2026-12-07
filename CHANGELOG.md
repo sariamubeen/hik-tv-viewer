@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-09-05
+
+### Added
+- Live-camera screensaver: a real Android system screensaver (`CameraDreamService`), a "Preview screensaver" dev/verification activity, and an in-app idle timer (off by default; 5/10/20 min options) that all share one composable. Cycles cameras one at a time, full-screen, muted, on the substream - a deliberate choice to avoid reproducing a static grid's burn-in risk on OLED panels. The in-app timer defaults to off since `FLAG_KEEP_SCREEN_ON` (below) already stops the *system* screensaver from interrupting active viewing - it's a fallback for TVs that won't accept a third-party system screensaver, not a default behavior.
+- `Device.gridQuality` (High/Low): the grid now plays the main stream by default for sharper video, with a persisted toggle back to the substream if a given TV's decoder/GPU can't sustain it. Decoder-instance budgets are unaffected either way - MediaCodec counts concurrent sessions, not resolution.
+- The screen now stays on while video is actually playing (`FLAG_KEEP_SCREEN_ON`, gated on real playback state, not just the app being open) - previously the TV's own screensaver could interrupt an actively-watched camera.
+
+### Fixed
+- Grid and single-camera aspect ratio: tiles were forced into 16:9 with `ContentScale.Crop`/`Fit`, but this DVR's cameras are genuinely 4:3 (measured directly: every `/picture` snapshot decodes as 704x576 regardless of channel or stream, and the "1080p" main stream is anamorphic - 960x1080 coded at SAR 3:2). Tiles now derive their true display aspect from libVLC's own reported sample-aspect-ratio (with the measured 4:3 as a sane default), and the snapshot fallback renders with `ContentScale.FillBounds` into that box - correct for anamorphic content, and identical to `Fit` when it isn't.
+
 ## [0.4.0] - 2026-09-04
 
 ### Added

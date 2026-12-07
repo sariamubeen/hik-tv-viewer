@@ -11,8 +11,8 @@ android {
         applicationId = "com.hiktv.viewer"
         minSdk = 24
         targetSdk = 34
-        versionCode = 4
-        versionName = "0.4.0"
+        versionCode = 5
+        versionName = "0.5.0"
 
         ndk {
             // libvlc-all ships arm64-v8a/armeabi-v7a/x86/x86_64; TV hardware only
@@ -92,6 +92,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.7.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.7.0")
     implementation("androidx.lifecycle:lifecycle-runtime-compose:2.7.0")
+    // Pinned explicitly rather than left transitive (via activity-compose):
+    // DreamServiceCompat's setViewTreeSavedStateRegistryOwner bridging needs it.
+    implementation("androidx.savedstate:savedstate-ktx:1.2.1")
 
     // Coroutines - previously only resolved transitively, now pinned explicitly
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.7.3")
@@ -138,4 +141,9 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     testImplementation("junit:junit:4.13.2")
+    // org.json is part of android.jar at runtime (no implementation dependency
+    // needed there - see the comment above), but android.jar's unit-test stub
+    // throws by design, exactly like android.util.Xml did. Test-only real
+    // implementation, same fix as kxml2 above, never bundled into the app.
+    testImplementation("org.json:json:20240303")
 }
